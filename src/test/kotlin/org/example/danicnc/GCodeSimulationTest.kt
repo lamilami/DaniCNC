@@ -58,8 +58,28 @@ class GCodeSimulationTest {
         assertEquals(10.0,compact.totalSeconds,1e-9)
     }
 
+    @Test fun `clockwise and modal counterclockwise arcs trace both sides of the chord`() {
+        val cw = GCodeSimulation.parse("G21 G90 G94 G17\nG2 X10 I5 F60", 1500.0)
+        assertEquals(5.0, cw.moves.maxOf { it.to.y }, 1e-9)
+        assertEquals(kotlin.math.PI * 5, cw.totalSeconds, 1e-9)
+        val ccw = GCodeSimulation.parse("G21 G90 G94 G17\nG3 X10 I5 F60\nX0 I-5", 1500.0)
+        assertEquals(-5.0, ccw.moves.minOf { it.to.y }, 1e-9)
+        assertEquals(5.0, ccw.moves.maxOf { it.to.y }, 1e-9)
+        assertEquals(SimPosition(0.0, 0.0, 0.0), ccw.moves.last().to)
+    }
+
+    @Test fun `signed R selects short or long arc and IJ supports a full helical circle`() {
+        fun arc(block: String) = GCodeSimulation.parse("G21 G90 G94 G17\n$block F60\nM30", 1500.0)
+        assertEquals(5 * kotlin.math.PI / 3, arc("G2 X5 R5").totalSeconds, 1e-9)
+        assertEquals(25 * kotlin.math.PI / 3, arc("G2 X5 R-5").totalSeconds, 1e-9)
+        val circle = arc("G2 I5 Z-2")
+        assertEquals(10.0, circle.moves.maxOf { it.to.x }, 1e-9)
+        assertEquals(SimPosition(0.0, 0.0, -2.0), circle.moves.last().to)
+        assertThrows(IllegalArgumentException::class.java) { arc("G2 X11 R5") }
+    }
+
     @Test fun `unsupported modes malformed code and absent feed fail explicitly`() {
-        for (bad in listOf("G20","G91","G93","G2 X10 I5","G28","G1 X5","G1 X5 F0","G1 X5 F10 Q3","G1 X5 X6 F10","G1 X10 F10 garbage")) {
+        for (bad in listOf("G20","G91","G93","G2 X10 I5","G2 X10 I3 F60","G28","G1 X5","G1 X5 F0","G1 X5 F10 Q3","G1 X5 X6 F10","G1 X10 F10 garbage")) {
             assertThrows(Exception::class.java) { GCodeSimulation.parse("G21 G90 G94\n$bad",1500.0) }
         }
         assertThrows(IllegalArgumentException::class.java) { GCodeSimulation.parse("G0 X5",1500.0) }
@@ -72,8 +92,8 @@ class GCodeSimulationTest {
         val code=GCodeExporter.generate(listOf(c),listOf(c),ExportScope.SELECTED,true)
         val model=GCodeSimulation.parse(code,1500.0)
         assertEquals(listOf(-1.0,-2.0,-2.5),model.moves.filter { !it.rapid && it.from.z>it.to.z }.map { it.to.z })
-        // every plunge starts from Z0 directly above the start point, reached with G0
-        assertEquals(listOf(0.0,0.0,0.0),model.moves.filter { it.rapid && it.from.z>it.to.z }.map { it.to.z })
+        // every plunge starts 1 mm above the material (Z1), reached with G0; the rest is at the plunge rate
+        assertEquals(listOf(1.0,1.0,1.0),model.moves.filter { it.rapid && it.from.z>it.to.z }.map { it.to.z })
         assertEquals(5.0,model.frame(model.totalSeconds).position.z)
         assertTrue(model.moves.filter { !it.rapid }.all { it.rateMmMin==200.0 || it.rateMmMin==600.0 })
     }

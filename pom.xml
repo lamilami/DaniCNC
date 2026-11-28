@@ -27,6 +27,11 @@
             <version>2.0.1b</version>
         </dependency>
         <dependency>
+            <groupId>com.fazecast</groupId>
+            <artifactId>jSerialComm</artifactId>
+            <version>2.11.0</version>
+        </dependency>
+        <dependency>
             <groupId>org.openjfx</groupId>
             <artifactId>javafx-controls</artifactId>
             <version>${javafx.version}</version>
@@ -149,6 +154,10 @@
                 <version>3.5.2</version>
                 <configuration>
                     <useModulePath>false</useModulePath>
+                    <systemPropertyVariables>
+                        <!-- Keep recent files / machine settings written by tests away from the user's own. -->
+                        <danicnc.prefs>org/example/danicnc-test</danicnc.prefs>
+                    </systemPropertyVariables>
                 </configuration>
             </plugin>
             <plugin>

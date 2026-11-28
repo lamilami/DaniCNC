@@ -53,7 +53,7 @@ object SvgLoader {
             trySetFeature("http://xml.org/sax/features/external-parameter-entities", false)
         }
         val svg = factory.newDocumentBuilder().parse(originalSvg.inputStream()).documentElement
-        require(svg.name() == "svg") { "Файлът не е SVG (коренов елемент <${svg.name()}>)" }
+        require(svg.name() == "svg") { "Not an SVG file (root element <${svg.name()}>)" }
 
         // --- мащаб от потребителски единици към mm ---
         val widthMm = lengthMm(svg.getAttribute("width"))

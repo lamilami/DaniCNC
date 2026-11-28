@@ -174,7 +174,20 @@ class GCodeExporterTest {
         Files.writeString(Path.of("target/task8-outside-40x30-6mm.nc"),code)
     }
 
-    @Test fun `travel at safe Z then drop to Z0 at each start point and closed passes plunge in place`() {
+    @Test fun `rapid stops 1 mm above the material and the plunge rate takes over`() {
+        val a=rectangle(1); settings(a)
+        val lines=GCodeExporter.generate(listOf(a),emptyList(),ExportScope.ENTIRE_PROJECT,true,safeZMm=5.0).lines()
+        assertFalse(lines.contains("G0 Z0"),"no rapid move may end at the material surface")
+        val approach=lines.indexOf("G0 Z1")
+        assertTrue(approach>0)
+        assertTrue(lines[approach+1].matches(Regex("G1 Z-[\\d.]+ F[\\d.]+")))
+        // Safe Z below the clearance: rapid only to Safe Z itself.
+        val low=GCodeExporter.generate(listOf(a),emptyList(),ExportScope.ENTIRE_PROJECT,true,safeZMm=0.5).lines()
+        assertFalse(low.contains("G0 Z1"))
+        assertFalse(low.contains("G0 Z0"))
+    }
+
+    @Test fun `travel at safe Z then approach at each start point and closed passes plunge in place`() {
         val a=rectangle(1); val b=rectangle(2,x=80.0)
         settings(a); settings(b)
         val code=GCodeExporter.generate(listOf(a,b),emptyList(),ExportScope.ENTIRE_PROJECT,true,safeZMm=12.5)
@@ -187,7 +200,7 @@ class GCodeExporterTest {
         for ((i,line) in lines.withIndex()) {
             val w=words(line)
             if (line.startsWith("G0 X")) { assertEquals(12.5,z); xy=w.getValue("X") to w.getValue("Y") }
-            if (line=="G0 Z0") { starts+=xy; assertTrue(lines[i+1].startsWith("G1 Z-")) }
+            if (line=="G0 Z1") { starts+=xy; assertTrue(lines[i+1].startsWith("G1 Z-")) }
             w["Z"]?.let { z=it }
         }
         // one approach to Z0 per contour, at the first point of its toolpath; passes 2..3 plunge in place
