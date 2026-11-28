@@ -22,7 +22,7 @@ import javafx.stage.Stage
  */
 class EmptyApplication : Application() {
 
-    private val status = Label("Готов")
+    private val status = Label("Ready")
 
     override fun start(stage: Stage) {
         val root = BorderPane().apply {
@@ -39,33 +39,33 @@ class EmptyApplication : Application() {
     }
 
     private fun createMenuBar(stage: Stage): MenuBar {
-        val newItem = MenuItem("Нов").apply {
+        val newItem = MenuItem("New").apply {
             accelerator = KeyCombination.keyCombination("Shortcut+N")
-            setOnAction { status.text = "Нов проект" }
+            setOnAction { status.text = "New project" }
         }
-        val openItem = MenuItem("Отвори...").apply {
+        val openItem = MenuItem("Open...").apply {
             accelerator = KeyCombination.keyCombination("Shortcut+O")
-            setOnAction { status.text = "Отвори" }
+            setOnAction { status.text = "Open" }
         }
-        val saveItem = MenuItem("Запиши").apply {
+        val saveItem = MenuItem("Save").apply {
             accelerator = KeyCombination.keyCombination("Shortcut+S")
-            setOnAction { status.text = "Запиши" }
+            setOnAction { status.text = "Save" }
         }
-        val exitItem = MenuItem("Изход").apply {
+        val exitItem = MenuItem("Exit").apply {
             setOnAction { Platform.exit() }
         }
-        val fileMenu = Menu("Файл", null, newItem, openItem, saveItem, SeparatorMenuItem(), exitItem)
+        val fileMenu = Menu("File", null, newItem, openItem, saveItem, SeparatorMenuItem(), exitItem)
 
-        val aboutItem = MenuItem("Относно").apply {
+        val aboutItem = MenuItem("About").apply {
             setOnAction {
                 Alert(Alert.AlertType.INFORMATION, "DaniCNC 1.0").apply {
                     initOwner(stage)
                     headerText = null
-                    title = "Относно"
+                    title = "About"
                 }.showAndWait()
             }
         }
-        val helpMenu = Menu("Помощ", null, aboutItem)
+        val helpMenu = Menu("Help", null, aboutItem)
 
         return MenuBar(fileMenu, helpMenu)
     }

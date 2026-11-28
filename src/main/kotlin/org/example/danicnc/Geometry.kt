@@ -307,7 +307,7 @@ object PathDataParser {
             t.skipSeparators()
             if (t.atEnd()) break
             if (t.peekIsCommand()) cmd = t.nextChar()
-            else if (cmd == ' ') throw IllegalArgumentException("Path data трябва да започва с команда")
+            else if (cmd == ' ') throw IllegalArgumentException("Path data must start with a command")
 
             val rel = cmd.isLowerCase()
             val ox = if (rel) b.curX else 0.0
@@ -357,7 +357,7 @@ object PathDataParser {
                     t.skipSeparators()
                     if (!t.atEnd() && !t.peekIsCommand()) cmd = if (rel) 'l' else 'L'
                 }
-                else -> throw IllegalArgumentException("Непозната команда '$cmd'")
+                else -> throw IllegalArgumentException("Unknown command '$cmd'")
             }
             lastWasCubic = cubic
             lastWasQuad = quad
@@ -375,7 +375,7 @@ object PathDataParser {
 
         fun flag(): Boolean {
             skipSeparators()
-            require(i < s.length && (s[i] == '0' || s[i] == '1')) { "Очакван флаг 0/1 в позиция $i" }
+            require(i < s.length && (s[i] == '0' || s[i] == '1')) { "Expected flag 0/1 at position $i" }
             return s[i++] == '1'
         }
 
@@ -390,7 +390,7 @@ object PathDataParser {
                 if (i < s.length && (s[i] == '+' || s[i] == '-')) i++
                 while (i < s.length && s[i].isDigit()) i++
             }
-            require(i > start) { "Очаквано число в позиция $start" }
+            require(i > start) { "Expected a number at position $start" }
             return s.substring(start, i).toDouble()
         }
     }

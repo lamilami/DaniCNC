@@ -5,6 +5,8 @@ module org.example.danicnc {
     requires java.xml;
     requires kotlin.stdlib;
     requires clipper2;
+    requires java.prefs;
+    requires com.fazecast.jSerialComm;
 
     requires org.controlsfx.controls;
     requires com.dlsc.formsfx;

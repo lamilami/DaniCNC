@@ -17,6 +17,8 @@ enum class ExportScope(private val label: String) {
 object GCodeExporter {
     /** Default safe travel height above the material top (Z0), mm. */
     const val DEFAULT_SAFE_Z_MM = 5.0
+    /** Rapid descent stops this far above Z0; the rest of the way down runs at the plunge rate. */
+    const val PLUNGE_CLEARANCE_MM = 1.0
     const val MIN_SAFE_Z_MM = 0.5
     const val MAX_SAFE_Z_MM = 100.0
 
@@ -70,9 +72,11 @@ object GCodeExporter {
             Triple(path, settings, passes.toInt())
         }
         val safe = number(safeZMm)
+        val clearance = minOf(PLUNGE_CLEARANCE_MM, safeZMm)
+        val clearanceText = number(clearance)
         return buildString {
             appendLine("(SimpleCAM 1830 - GRBL XY toolpaths)")
-            appendLine("(Z0 = material top. Travel at safe Z$safe, Z0 is reached at the start point of each cut.)")
+            appendLine("(Z0 = material top. Travel at safe Z$safe. Rapid down to Z$clearanceText, then plunge rate into the cut.)")
             appendLine("G21"); appendLine("G90"); appendLine("G17"); appendLine("G94")
             // Lift before the first XY move, wherever Z was zeroed.
             appendLine("M5"); appendLine("G0 Z$safe")
@@ -92,7 +96,9 @@ object GCodeExporter {
                         if (spindle != settings.spindleRpm) {
                             appendLine("M3 S${settings.spindleRpm}"); spindle = settings.spindleRpm
                         }
-                        appendLine("G0 Z0")
+                        // Rapid only down to a small clearance; the last millimetre and the cut itself use the plunge rate,
+                        // so the bit never arrives at the material surface at G0 speed.
+                        if (clearance > 0.0) appendLine("G0 Z$clearanceText") else appendLine("G0 Z0")
                     }
                     appendLine("G1 Z-${number(depth)} F${number(settings.plungeMmMin)}")
                     for (i in 2 until path.points.size step 2) {

@@ -35,8 +35,9 @@ The green **START** marker shows where cutting begins. Each separate toolpath ke
 - Inside/outside tool compensation powered by **Clipper2-java**.
 - Open and closed contours, including compound SVG paths with holes.
 - Toolpath preview and G-code export with multiple depth passes.
-- **Safe Z** (toolbar, default 5 mm, saved in the project): with Z0 on the material top, the program lifts first, travels only at Safe Z, drops to Z0 exactly above the start point of each cut and plunges from there. Closed contours plunge for the next pass in place; open paths lift and return to the start.
+- **Safe Z** (toolbar, default 5 mm, saved in the project): with Z0 on the material top, the program lifts first, travels only at Safe Z, rapids down only to Z+1 mm above the start point of each cut, then continues at the Plunge Rate into the material. Closed contours plunge for the next pass in place; open paths lift and return to the start.
 - **Simulate G-code** — play the generated program in a separate window, with a moving tool marker, XYZ, current G-code line, timeline, pause/reset and 1×–64× playback. G1 timing follows the programmed feed, including Z plunges; G0 uses the configurable preview speed (default 1500 mm/min). Timing assumes constant speed without acceleration and an initial work position of X0 Y0 Z0 (Z zeroed on the material top). The simulation is a snapshot of the chosen selection or project.
+- **Machine (Serial)** — connect to the CNC 1830 (GRBL 1.1) over a serial port, in the spirit of grblControl/Candle: port/baud selection, live state with work and machine coordinates, Home, Unlock, Reset, Zero XY/Z, Restore origin, Safe position (machine Safe Z), Z-probe commands, check mode, feed hold/cycle start, step jogging, spindle on/off and speed, feed/rapid/spindle overrides, a console with history, and G-code streaming (open a `.nc` file or send the current project) using the character-counting protocol with progress, pause/resume and abort. Settings are remembered between sessions.
 - **About SimpleCAM** in the toolbar, with credits, version and offline license notices.
 
 Toolpath edits leave the imported SVG geometry intact. For closed paths, the start can be anywhere along a segment; for open paths, choose either end.
@@ -65,7 +66,7 @@ Keep the `app` and `runtime` folders beside the executable. Sample SVG drawings 
 
 ## Current scope
 
-SimpleCAM prepares **2D toolpaths and GRBL G-code**, including Spiral Pocket clearing. Holding tabs, Zigzag strategies, 3D machining and direct machine control are not implemented.
+SimpleCAM prepares **2D toolpaths and GRBL G-code**, including Spiral Pocket clearing. Holding tabs, Zigzag strategies, 3D machining and heightmap probing are not implemented.
 Real-machine validation is still pending.
 
 The export uses **Z0 at the material surface** and a **Z+5 mm retract**. Check the generated program, work zero and clamp clearance before running it on your CNC.

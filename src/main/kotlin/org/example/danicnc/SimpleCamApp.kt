@@ -60,7 +60,12 @@ class SimpleCamApp : Application() {
     private val previewStatus = Label("Toolpath: cutter centre").apply {
         id = "previewStatus"; isWrapText = true; style = "-fx-text-fill: #d5006d;"
     }
-    private var lastDir: File? = null
+    private val recentFiles = RecentFiles()
+    /** Last folder of any Open/Save dialog; persisted so the next session starts there. */
+    private var lastDir: File?
+        get() = recentFiles.lastDir
+        set(value) { recentFiles.lastDir = value }
+    private val recentMenu = Menu("Open Recent").apply { id = "openRecent" }
     private var projectFile: File? = null
     private var sourceName = ""
     private var unsavedChanges = false
@@ -80,6 +85,11 @@ class SimpleCamApp : Application() {
         val saveProjectBtn = Button("Save Project").apply { id="saveProject"; setOnAction { saveProject() } }
         val exportBtn = Button("Export G-code").apply { id = "exportGCode"; setOnAction { exportGCode() } }
         val simulateBtn = Button("Simulate G-code").apply { id = "simulateGCode"; setOnAction { simulateGCode() } }
+        val machineBtn = Button("Machine (Serial)").apply {
+            id = "machineControl"
+            tooltip = Tooltip("Connect to the CNC 1830 (GRBL) over a serial port: jog, zero, home and send G-code")
+            setOnAction { showMachineControl() }
+        }
         val fitBtn = Button("Fit").apply { setOnAction { workArea.fit() } }
         clearBtn.setOnAction { workArea.clearSelection() }
         clearBtn.isDisable = true
@@ -127,7 +137,7 @@ class SimpleCamApp : Application() {
             id = "aboutSimpleCAM"
             setOnAction { aboutDialog.show(stage) }
         }
-        val toolBar = ToolBar(openBtn, openProjectBtn, saveProjectBtn, exportBtn, simulateBtn, fitBtn, Separator(), clearBtn, Separator(), preview, snap,
+        val toolBar = ToolBar(openBtn, openProjectBtn, saveProjectBtn, exportBtn, simulateBtn, machineBtn, fitBtn, Separator(), clearBtn, Separator(), preview, snap,
             Label("Grid, mm:"), grid, Separator(), Label("Safe Z, mm:"), safeZ, Separator(), sizeLabel, Separator(), aboutBtn)
 
         val spacer = Region().also { HBox.setHgrow(it, Priority.ALWAYS) }
@@ -147,11 +157,15 @@ class SimpleCamApp : Application() {
         workArea.onGeometryMoved = ::updatePosition
 
         val root = BorderPane(workArea, VBox(createFileMenu(),toolBar), createSelectionPanel(), statusBar, null)
+        refreshRecentMenu()
         stage.title = "SimpleCAM 1830"
         stage.scene = Scene(root, 1280.0, 800.0)
         stage.minWidth = 800.0
         stage.minHeight = 500.0
-        stage.setOnCloseRequest { if(!confirmSaveChanges()) it.consume() }
+        stage.setOnCloseRequest {
+            if(!confirmMachineClose() || !confirmSaveChanges()) it.consume()
+            else machineStage?.let { m -> m.hide() }
+        }
         stage.show()
 
         // по желание: файл от командния ред
@@ -280,7 +294,7 @@ class SimpleCamApp : Application() {
         }
         return MenuBar(Menu("File").apply {
             items.addAll(item("Open Project…","Shortcut+O",::openProject),
-                item("Open SVG…","Shortcut+Shift+O",::openSvg),SeparatorMenuItem(),
+                item("Open SVG…","Shortcut+Shift+O",::openSvg),recentMenu,SeparatorMenuItem(),
                 item("Save Project","Shortcut+S") { saveProject() },
                 item("Save Project As…","Shortcut+Shift+S") { saveProject(true) })
         }, Menu("Edit").apply {
@@ -288,6 +302,35 @@ class SimpleCamApp : Application() {
             workArea.onUndoAvailabilityChanged={ undo.isDisable=!it }
             items.add(undo)
         })
+    }
+
+    /** Rebuilds File ▸ Open Recent: numbered entries, folder in the tooltip-like suffix, missing files greyed. */
+    internal fun refreshRecentMenu() {
+        val files = recentFiles.files
+        recentMenu.items.setAll(files.mapIndexed { i, f ->
+            val missing = !f.isFile
+            val folder = f.absoluteFile.parent ?: ""
+            MenuItem("${if (i < 9) "_${i + 1}" else "1_0"}  ${f.name}   —   $folder${if (missing) "  (missing)" else ""}").apply {
+                isMnemonicParsing = true
+                if (missing) style = "-fx-text-fill: #9e9e9e;"
+                setOnAction { openRecent(f) }
+            }
+        })
+        if (files.isEmpty()) recentMenu.items.add(MenuItem("(no recent files)").apply { isDisable = true })
+        else recentMenu.items.addAll(SeparatorMenuItem(), MenuItem("Clear Recent").apply {
+            id = "clearRecent"; setOnAction { recentFiles.clear(); refreshRecentMenu() }
+        })
+    }
+
+    private fun openRecent(file: File) {
+        if (!file.isFile) {
+            val remove = Alert(Alert.AlertType.CONFIRMATION, "${file.path}\nwas not found. Remove it from the recent list?",
+                ButtonType.YES, ButtonType.NO).apply { initOwner(stage); headerText = "File not found" }
+                .showAndWait().orElse(ButtonType.NO) == ButtonType.YES
+            if (remove) { recentFiles.remove(file); refreshRecentMenu() }
+            return
+        }
+        loadFile(file)
     }
 
     private fun openProject() {
@@ -313,7 +356,7 @@ class SimpleCamApp : Application() {
     internal fun saveProjectTo(file: File) {
         val drawing=requireNotNull(workArea.projectDrawing) { "Open an SVG or project first." }
         ProjectIO.save(file.toPath(),ProjectState(drawing,sourceName,workArea.gridStep,workArea.snapToGrid,workArea.previewVisible,safeZMm))
-        projectFile=file; lastDir=file.absoluteFile.parentFile
+        projectFile=file; recentFiles.add(file); refreshRecentMenu()
         fileLabel.text=file.name
         unsavedChanges=false; updateProjectTitle()
     }
@@ -375,6 +418,7 @@ class SimpleCamApp : Application() {
             val chosen = chooser.showSaveDialog(stage) ?: return
             val file = if (chosen.extension.equals("nc",true)) chosen else File(chosen.parentFile,chosen.name + ".nc")
             GCodeExporter.writeProgram(file.toPath(),program)
+            lastDir = file.absoluteFile.parentFile
             Alert(Alert.AlertType.INFORMATION,"Saved ${file.name}\nZ0 = material top at each cut's start point. Travel height Z+${mm(safeZMm)} — verify it for your setup.").apply {
                 initOwner(stage); headerText = "G-code exported"
             }.showAndWait()
@@ -407,6 +451,50 @@ class SimpleCamApp : Application() {
         }
     }
 
+    private var machineStage: Stage? = null
+    private var machinePane: MachineControlPane? = null
+
+    private fun showMachineControl() {
+        machineStage?.let { it.show(); it.toFront(); return }
+        val pane = MachineControlPane(projectProgram = ::projectProgramForMachine)
+        machinePane = pane
+        machineStage = Stage().apply {
+            initOwner(stage)
+            title = "CNC 1830 — Machine control (GRBL, serial)"
+            scene = Scene(pane, 1380.0, 840.0)
+            minWidth = 1000.0; minHeight = 600.0
+            setOnCloseRequest { if (!confirmMachineClose()) it.consume() }
+            setOnHidden { pane.dispose(); machineStage = null; machinePane = null }
+            show()
+        }
+    }
+
+    /** Asks before closing the machine window while a program is streaming. */
+    private fun confirmMachineClose(): Boolean {
+        val pane = machinePane ?: return true
+        if (!pane.isStreaming) return true
+        return Alert(Alert.AlertType.CONFIRMATION, "A program is being sent to the machine. Closing disconnects the serial port " +
+            "and GRBL stops when its buffer runs out.\nClose anyway?", ButtonType.YES, ButtonType.CANCEL).apply {
+            initOwner(machineStage ?: stage); headerText = "Program running"
+        }.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.YES
+    }
+
+    private fun projectProgramForMachine(): Pair<String, String>? {
+        val scope = ChoiceDialog(GCodeExporter.defaultScope(workArea.selected), ExportScope.entries).apply {
+            initOwner(machineStage ?: stage); title = "Send project to machine"; headerText = "Choose G-code scope"; contentText = "Scope:"
+        }.showAndWait().orElse(null) ?: return null
+        return try {
+            val program = GCodeExporter.generate(workArea.projectContours, workArea.selected, scope, workArea.previewVisible, safeZMm)
+            val base = (projectFile?.name ?: sourceName).substringBeforeLast('.').ifBlank { "project" }
+            "$base — $scope" to program
+        } catch (e: Exception) {
+            Alert(Alert.AlertType.ERROR, e.message ?: "Cannot generate G-code.").apply {
+                initOwner(machineStage ?: stage); headerText = "G-code could not be generated"
+            }.showAndWait()
+            null
+        }
+    }
+
     internal fun loadFile(file: File) {
         try {
             val isProject=file.extension.equals("dcnc",true)
@@ -429,7 +517,7 @@ class SimpleCamApp : Application() {
             projectFile=if(isProject) file else null
             sourceName=project.sourceName
             unsavedChanges=!isProject
-            lastDir = file.parentFile
+            recentFiles.add(file); refreshRecentMenu()
             updateProjectTitle()
             fileLabel.text = file.name
             sizeLabel.text = d.geometryBounds
