@@ -1,4 +1,6 @@
-param([string]$JdkHome = $env:JAVA_HOME)
+# Builds the portable ZIP. With -Installer it also builds a Windows installer (.exe);
+# that needs WiX Toolset 3.x (candle.exe/light.exe) on PATH or passed with -WixHome.
+param([string]$JdkHome = $env:JAVA_HOME, [switch]$Installer, [string]$WixHome = '')
 
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT' -or -not [Environment]::Is64BitProcess) {
@@ -45,6 +47,28 @@ try {
     $hash = Get-FileHash -LiteralPath $archive -Algorithm SHA256
     ($hash.Hash.ToLowerInvariant() + '  ' + (Split-Path $archive -Leaf)) |
         Set-Content -LiteralPath ($archive + '.sha256') -Encoding ASCII
+    if ($Installer) {
+        if ($WixHome) { $env:PATH = $WixHome + ';' + $env:PATH }
+        if (-not (Get-Command candle.exe -ErrorAction SilentlyContinue)) {
+            throw 'Installer needs WiX Toolset 3.x: put candle.exe/light.exe on PATH or pass -WixHome.'
+        }
+        # A fixed upgrade code lets a newer installer replace the installed version.
+        & (Join-Path $JdkHome 'bin/jpackage.exe') '--type' 'exe' '--app-image' $appDir `
+            '--name' 'SimpleCAM' '--app-version' $nativeVersion '--vendor' 'DaniCNC' `
+            '--description' 'SimpleCAM 1830 - Simple 2D CAM for CNC hobbyists.' `
+            '--win-upgrade-uuid' '6f3d2a8e-4b1c-4e7a-9a52-1830c0de2201' `
+            '--install-dir' 'SimpleCAM 1830' '--win-menu' '--win-menu-group' 'SimpleCAM 1830' `
+            '--win-shortcut' '--win-shortcut-prompt' '--win-dir-chooser' '--dest' $dist
+        if ($LASTEXITCODE -ne 0) { throw 'jpackage installer build failed.' }
+        $built = Join-Path $dist "SimpleCAM-$nativeVersion.exe"
+        $setup = Join-Path $dist "SimpleCAM-1830-$version-Windows-x64-Setup.exe"
+        Move-Item -LiteralPath $built -Destination $setup -Force
+        $setupHash = Get-FileHash -LiteralPath $setup -Algorithm SHA256
+        ($setupHash.Hash.ToLowerInvariant() + '  ' + (Split-Path $setup -Leaf)) |
+            Set-Content -LiteralPath ($setup + '.sha256') -Encoding ASCII
+        Write-Output ('SETUP=' + $setup)
+        Write-Output ('SETUP_SHA256=' + $setupHash.Hash)
+    }
     Write-Output ('APP_IMAGE=' + $appDir)
     Write-Output ('ZIP=' + $archive)
     Write-Output ('SHA256=' + $hash.Hash)
