@@ -27,6 +27,11 @@ class CutSettingsPanel : VBox(6.0) {
     private val stepover = field("cutStepOver")
     private val message = Label().apply { isWrapText = true }
     private val apply = Button("Apply to selection").apply { id = "applyCutSettings" }
+    internal var onCombinedOperation: (List<Contour>) -> Unit = {}
+    private val combined = Button("Pocket + Contour").apply {
+        id = "openPocketContour"
+        setOnAction { onCombinedOperation(selection.toList()) }
+    }
 
     init {
         id = "cutSettingsPanel"
@@ -43,7 +48,7 @@ class CutSettingsPanel : VBox(6.0) {
             GridPane.setHgrow(control, Priority.ALWAYS)
         }
         children.addAll(Label("Cut Settings").apply { style = "-fx-font-weight: bold;" }, grid,
-            Label("Blank / mixed = keep existing values").apply { style = "-fx-font-size: 10px;" }, apply, message)
+            Label("Blank / mixed = keep existing values").apply { style = "-fx-font-size: 10px;" }, apply, combined, message)
         padding = Insets(4.0, 0.0, 4.0, 0.0)
         apply.setOnAction { applySettings() }
         listOf(depth, feed, plunge, pass, rpm, stepover).forEach { it.setOnAction { applySettings() } }

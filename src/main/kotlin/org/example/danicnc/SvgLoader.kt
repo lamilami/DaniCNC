@@ -42,7 +42,8 @@ object SvgLoader {
     private val IGNORED = setOf("defs", "title", "desc", "metadata", "style", "script", "clipPath", "mask",
         "symbol", "marker", "pattern", "linearGradient", "radialGradient", "filter", "namedview")
 
-    fun load(file: File): SvgDrawing {
+    fun load(file: File, flattenStepMm: Double = ContourBuilder.DEFAULT_FLATTEN_STEP_MM): SvgDrawing {
+        require(flattenStepMm.isFinite() && flattenStepMm in 0.01..1.0) { "SVG curve step must be between 0.01 and 1 mm." }
         val originalSvg = file.readBytes()
         val factory = DocumentBuilderFactory.newInstance().apply {
             isNamespaceAware = true
@@ -81,7 +82,7 @@ object SvgLoader {
             rootCtm.append(Scale(MM_PER_PX, MM_PER_PX))
         }
 
-        val ctx = Ctx()
+        val ctx = Ctx(flattenStepMm)
         svg.childElements().forEach { convert(it, rootCtm, ctx) }
 
         // SVG е с Y надолу → машинни координати с Y нагоре: y' = H - y,
@@ -97,7 +98,7 @@ object SvgLoader {
 
     private class Raw(val source: String, val pts: DoubleArray, val closed: Boolean)
 
-    private class Ctx {
+    private class Ctx(val flattenStepMm: Double) {
         val raw = mutableListOf<Raw>()
         val skipped = linkedMapOf<String, Int>()
         val counters = mutableMapOf<String, Int>()
@@ -117,7 +118,7 @@ object SvgLoader {
 
         val idx = (ctx.counters[name] ?: 0) + 1
         val label = el.getAttribute("id").takeIf { it.isNotBlank() }?.let { "$name #$it" } ?: "$name $idx"
-        val b = ContourBuilder(ctm, label) { src, pts, closed ->
+        val b = ContourBuilder(ctm, label, ctx.flattenStepMm) { src, pts, closed ->
             ctx.raw += Raw(src, pts, closed)
         }
 

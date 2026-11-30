@@ -57,14 +57,32 @@ object GCodeExporter {
         val modelOrder = contours.mapIndexed { i, c -> c.id to i }.toMap()
         val paths = preview.paths.sortedBy { p -> p.contourIds.minOf { modelOrder.getValue(it) } }
         require(contours.all { c -> paths.any { c.id in it.contourIds } }) { "A contour has no valid toolpath." }
+        return generatePaths(paths.map { path ->
+            val settings = path.contourIds.map { byId.getValue(it).cutSettings }.distinct().singleOrNull()
+            requireNotNull(settings) { "Compound contour has different cutting parameters; apply common settings to all its subpaths." }
+            path to settings
+        }, safeZMm)
+    }
+
+    internal data class ExportTool(val label: String, val diameterMm: Double)
+
+    internal fun generatePaths(paths: List<Pair<PreviewPath, CutSettings>>, safeZMm: Double,
+                               tool: ExportTool? = null): String = planPaths(paths, safeZMm, tool).render()
+
+    /** A fully validated program whose text is produced only when [render] is called. */
+    internal class PlannedProgram(private val render: () -> String) {
+        fun render(): String = render.invoke()
+    }
+
+    /** Validates everything [generatePaths] would reject, without building the G-code text. */
+    internal fun planPaths(paths: List<Pair<PreviewPath, CutSettings>>, safeZMm: Double,
+                           tool: ExportTool? = null): PlannedProgram {
+        validateSafeZ(safeZMm)
+        require(paths.isNotEmpty()) { "No toolpaths to export." }
         var lineCount = 0L
-        val jobs = paths.map { path ->
+        val jobs = paths.map { (path, settings) ->
             validatePath(path)
-            val owners = path.contourIds.map { byId.getValue(it) }
-            val settings = owners.first().cutSettings
-            require(owners.all { it.cutSettings == settings }) {
-                "Compound contour has different cutting parameters; apply common settings to all its subpaths."
-            }
+            validateSettings(settings)
             val passes = BigDecimal.valueOf(settings.depthMm).divide(BigDecimal.valueOf(settings.passDepthMm),0,RoundingMode.CEILING)
             require(passes >= BigDecimal.ONE && passes <= BigDecimal.valueOf(10000)) { "Too many depth passes (maximum 10000)." }
             lineCount += passes.toLong() * (path.points.size / 2 + 7)
@@ -74,15 +92,19 @@ object GCodeExporter {
         val safe = number(safeZMm)
         val clearance = minOf(PLUNGE_CLEARANCE_MM, safeZMm)
         val clearanceText = number(clearance)
-        return buildString {
+        return PlannedProgram { buildString {
             appendLine("(SimpleCAM 1830 - GRBL XY toolpaths)")
+            if (tool != null) appendLine("(${tool.label}. Use the same G54 XY origin and material-top Z0.)")
             appendLine("(Z0 = material top. Travel at safe Z$safe. Rapid down to Z$clearanceText, then plunge rate into the cut.)")
             appendLine("G21"); appendLine("G90"); appendLine("G17"); appendLine("G94")
             // Lift before the first XY move, wherever Z was zeroed.
-            appendLine("M5"); appendLine("G0 Z$safe")
+            appendLine("M5")
+            if (tool != null) appendLine("G54")
+            appendLine("G0 Z$safe")
             var spindle: Int? = null
             for ((path, settings, passes) in jobs) {
-                appendLine("(Contours ${path.contourIds.joinToString(",")} - ${settings.type} - bit ${number(settings.bitMm)} mm)")
+                val diameter = tool?.diameterMm ?: settings.bitMm
+                appendLine("(Contours ${path.contourIds.joinToString(",")} - ${settings.type} - bit ${number(diameter)} mm)")
                 val x0 = number(path.points[0]); val y0 = number(path.points[1])
                 for (pass in 1..passes) {
                     val depth = BigDecimal.valueOf(settings.passDepthMm).multiply(BigDecimal.valueOf(pass.toLong()))
@@ -111,7 +133,7 @@ object GCodeExporter {
                 appendLine("G0 Z$safe")
             }
             appendLine("M5"); appendLine("M2")
-        }
+        } }
     }
 
     private fun validateSettings(s: CutSettings) {

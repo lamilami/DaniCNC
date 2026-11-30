@@ -139,11 +139,15 @@ class Contour(
 class ContourBuilder(
     private val ctm: Affine,
     private val source: String,
+    private val flattenStepMm: Double,
     private val sink: (source: String, pts: DoubleArray, closed: Boolean) -> Unit,
 ) {
+    constructor(ctm: Affine, source: String, sink: (String, DoubleArray, Boolean) -> Unit) :
+        this(ctm, source, DEFAULT_FLATTEN_STEP_MM, sink)
+
     companion object {
         /** Максимална дължина на отсечка при разбиване на криви, mm. */
-        private const val FLATTEN_STEP_MM = 0.1
+        const val DEFAULT_FLATTEN_STEP_MM = 0.1
         private const val MAX_SEGMENTS = 2000
         /** Толеранс за съвпадение на начало/край → затворен контур, mm. */
         const val CLOSE_TOL_MM = 0.01
@@ -173,7 +177,7 @@ class ContourBuilder(
         val p2 = ctm.transform(x2, y2)
         val p3 = ctm.transform(x, y)
         val ctrlLen = p0.distance(p1) + p1.distance(p2) + p2.distance(p3)
-        val n = ceil(ctrlLen / FLATTEN_STEP_MM).toInt().coerceIn(2, MAX_SEGMENTS)
+        val n = ceil(ctrlLen / flattenStepMm).toInt().coerceIn(2, MAX_SEGMENTS)
         for (i in 1..n) {
             val t = i.toDouble() / n
             val u = 1 - t
@@ -222,7 +226,7 @@ class ContourBuilder(
 
     /**
      * Дъга с център: точки директно от уравнението на елипсата (без апроксимация с Безие),
-     * трансформирани към mm. Стъпката е ≈ FLATTEN_STEP_MM по дъгата.
+     * трансформирани към mm. Стъпката е приблизително [flattenStepMm] по дъгата.
      */
     private fun arcCenter(cx: Double, cy: Double, rx: Double, ry: Double, phi: Double, start: Double, delta: Double) {
         if (pts.isEmpty()) moveTo(curX, curY)
@@ -238,7 +242,7 @@ class ContourBuilder(
             val p = pointAt(start + delta * i / 32)
             est += prev.distance(p); prev = p
         }
-        val n = max(ceil(est / FLATTEN_STEP_MM).toInt(), ceil(abs(delta) / (PI / 36)).toInt()).coerceIn(2, MAX_SEGMENTS * 4)
+        val n = max(ceil(est / flattenStepMm).toInt(), ceil(abs(delta) / (PI / 36)).toInt()).coerceIn(2, MAX_SEGMENTS * 4)
         for (i in 1..n) {
             val p = pointAt(start + delta * i / n)
             pts += p.x; pts += p.y

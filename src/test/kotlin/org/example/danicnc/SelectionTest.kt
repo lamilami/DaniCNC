@@ -14,6 +14,9 @@ import javafx.scene.control.ComboBox
 import javafx.scene.control.CheckBox
 import javafx.stage.Stage
 import javafx.scene.layout.BorderPane
+import javafx.scene.canvas.Canvas
+import javafx.scene.control.DialogPane
+import javafx.stage.Window
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertSame
@@ -76,6 +79,57 @@ class SelectionTest {
     private fun area(drawing: SvgDrawing) = WorkArea().apply {
         Scene(this, 1000.0, 700.0)
         resize(1000.0, 700.0); layout(); setDrawing(drawing)
+    }
+
+    @Test fun `cut settings opens combined operation with independently validated exports`() = onFx {
+        val owner = Stage()
+        val app = SimpleCamApp()
+        val executor = PocketContourDialog.executor
+        // Calculate synchronously so the assertions see finished results.
+        PocketContourDialog.executor = java.util.concurrent.Executor { it.run() }
+        try {
+            app.start(owner)
+            app.loadFile(File("samples/rect_100x50mm.svg"))
+            val work = (owner.scene.root as BorderPane).center as WorkArea
+            owner.scene.root.layout()
+            work.fit()
+            val edge = work.mmToLocal(60.0, 60.0)
+            work.mouse(MouseEvent.MOUSE_PRESSED, edge)
+            work.mouse(MouseEvent.MOUSE_RELEASED, edge)
+            assertEquals(1, work.selected.size)
+            val open = owner.scene.lookup("#openPocketContour") as Button
+            var outcome: Result<Unit>? = null
+            Platform.runLater {
+                val window = Window.getWindows().filterIsInstance<Stage>().first { it.owner == owner }
+                try {
+                    outcome = runCatching {
+                        val dialog = window.scene.root as DialogPane
+                        dialog.applyCss()
+                        dialog.layout()
+                        assertEquals("Pocket + Contour", window.title)
+                        assertEquals(570.0, (dialog.lookup("#pocketContourPreview") as Canvas).width)
+                        val pocket = dialog.lookup("#exportPocket") as Button
+                        val contour = dialog.lookup("#exportContour") as Button
+                        val both = dialog.lookup("#exportBoth") as Button
+                        assertEquals(false, pocket.isDisable)
+                        assertEquals(false, contour.isDisable)
+                        assertEquals(false, both.isDisable)
+                        (dialog.lookup("#pocketSafeZ") as TextField).text = "0"
+                        (dialog.lookup("#updatePocketContour") as Button).fire()
+                        assertEquals(true, pocket.isDisable)
+                        assertEquals(false, contour.isDisable)
+                        assertEquals(true, both.isDisable)
+                    }
+                } finally {
+                    window.hide()
+                }
+            }
+            open.fire()
+            checkNotNull(outcome).getOrThrow()
+        } finally {
+            PocketContourDialog.executor = executor
+            owner.hide()
+        }
     }
 
     @Test fun `acceptance - drag rectangle to 20 30 then return to origin`() = onFx {

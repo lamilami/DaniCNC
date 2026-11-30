@@ -13,6 +13,7 @@ import javafx.scene.control.CheckBox
 import javafx.scene.control.ChoiceDialog
 import javafx.scene.control.ComboBox
 import javafx.scene.control.TextField
+import javafx.scene.control.TextInputDialog
 import javafx.scene.control.Label
 import javafx.scene.control.Separator
 import javafx.scene.control.ScrollPane
@@ -68,6 +69,7 @@ class SimpleCamApp : Application() {
     private val recentMenu = Menu("Open Recent").apply { id = "openRecent" }
     private var projectFile: File? = null
     private var sourceName = ""
+    private var svgCurveStepMm = ContourBuilder.DEFAULT_FLATTEN_STEP_MM
     private var unsavedChanges = false
     private var installingProject = false
     private var syncWorkspaceControls: () -> Unit = {}
@@ -79,6 +81,12 @@ class SimpleCamApp : Application() {
     override fun start(stage: Stage) {
         this.stage = stage
         workArea.onExportSelected = { exportGCode(ExportScope.SELECTED) }
+        cutSettingsPanel.onCombinedOperation = { contours ->
+            val name = (projectFile?.name ?: sourceName).substringBeforeLast('.').ifBlank { "project" }
+            val sources = contours.map { it.source }.toSet()
+            val selectedShapes = workArea.projectContours.filter { it.source in sources }
+            PocketContourDialog(stage, selectedShapes, name, safeZMm).showAndWait()
+        }
 
         val openBtn = Button("Open SVG").apply { setOnAction { openSvg() } }
         val openProjectBtn = Button("Open Project").apply { id="openProject"; setOnAction { openProject() } }
@@ -294,7 +302,9 @@ class SimpleCamApp : Application() {
         }
         return MenuBar(Menu("File").apply {
             items.addAll(item("Open Project…","Shortcut+O",::openProject),
-                item("Open SVG…","Shortcut+Shift+O",::openSvg),recentMenu,SeparatorMenuItem(),
+                item("Open SVG…","Shortcut+Shift+O",::openSvg),
+                MenuItem("SVG Curve Precision…").apply { setOnAction { setSvgCurvePrecision() } },
+                recentMenu,SeparatorMenuItem(),
                 item("Save Project","Shortcut+S") { saveProject() },
                 item("Save Project As…","Shortcut+Shift+S") { saveProject(true) })
         }, Menu("Edit").apply {
@@ -302,6 +312,20 @@ class SimpleCamApp : Application() {
             workArea.onUndoAvailabilityChanged={ undo.isDisable=!it }
             items.add(undo)
         })
+    }
+
+    private fun setSvgCurvePrecision() {
+        val input = TextInputDialog(svgCurveStepMm.toString()).apply {
+            initOwner(stage)
+            title = "SVG Curve Precision"
+            headerText = "Curve sampling step for subsequent SVG imports"
+            contentText = "Step, mm (0.01–1)"
+        }.showAndWait().orElse(null) ?: return
+        val step = input.trim().replace(',', '.').toDoubleOrNull()
+        if (step != null && step in 0.01..1.0) svgCurveStepMm = step
+        else Alert(Alert.AlertType.ERROR, "SVG curve step must be between 0.01 and 1 mm.").apply {
+            initOwner(stage)
+        }.showAndWait()
     }
 
     /** Rebuilds File ▸ Open Recent: numbered entries, folder in the tooltip-like suffix, missing files greyed. */
@@ -498,7 +522,7 @@ class SimpleCamApp : Application() {
     internal fun loadFile(file: File) {
         try {
             val isProject=file.extension.equals("dcnc",true)
-            var project=if(isProject) ProjectIO.load(file.toPath()) else ProjectState(SvgLoader.load(file),file.name)
+            var project=if(isProject) ProjectIO.load(file.toPath()) else ProjectState(SvgLoader.load(file, svgCurveStepMm),file.name)
             val hadUnsavedChanges=unsavedChanges
             if(!confirmSaveChanges()) return
             // Saving in the prompt may replace the very file we are opening.
